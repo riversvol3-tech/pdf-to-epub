@@ -1,5 +1,6 @@
 """PDF to EPUB for Windows. Window code only; the work is done in converter.py."""
 import json
+import multiprocessing as mp
 import os
 import queue
 import subprocess
@@ -12,7 +13,7 @@ from tkinter import filedialog, messagebox, ttk
 
 import converter as C
 
-VERSION = "1.1.1"
+VERSION = "1.1.2"
 SETTINGS = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "PdfToEpub", "settings.json")
 
 
@@ -31,6 +32,24 @@ def save_settings(d):
             json.dump(d, f)
     except Exception:
         pass
+
+
+def child_run(path, out_dir, o, q, cancel_ev):
+    """Runs in its own process so the window never freezes."""
+    try:
+        p = C.convert(
+            path, out_dir, o,
+            progress=lambda fr, m: q.put(("progress", fr, m)),
+            cancel=lambda: cancel_ev.is_set(),
+            log=lambda s: q.put(("log", s)),
+        )
+        q.put(("done", p))
+    except C.Cancelled:
+        q.put(("cancelled",))
+    except C.NoText as e:
+        q.put(("notext", str(e)))
+    except Exception as e:
+        q.put(("fail", "%s: %s" % (type(e).__name__, e), traceback.format_exc()))
 
 
 class App(tk.Tk):
@@ -266,23 +285,45 @@ class App(tk.Tk):
             out_dir = self.v_outdir.get().strip() or os.path.dirname(f["path"])
             self.q.put(("status", f, "Converting"))
             self.q.put(("log", "-" * 40))
-            try:
-                p = C.convert(
-                    f["path"], out_dir, o,
-                    progress=lambda fr, m, f=f: self.q.put(("progress", f, fr, m)),
-                    cancel=lambda: self.cancel_flag,
-                    log=lambda s: self.q.put(("log", s)),
-                )
-                self.q.put(("status", f, "Done: " + os.path.basename(p)))
-            except C.Cancelled:
+            cq = mp.Queue()
+            ev = mp.Event()
+            proc = mp.Process(target=child_run, args=(f["path"], out_dir, o, cq, ev), daemon=True)
+            proc.start()
+            result = None
+            while result is None:
+                if self.cancel_flag:
+                    ev.set()
+                try:
+                    m = cq.get(timeout=0.2)
+                except queue.Empty:
+                    if not proc.is_alive():
+                        try:
+                            m = cq.get(timeout=0.5)
+                        except queue.Empty:
+                            m = ("fail", "The converter stopped unexpectedly (maybe out of memory).", "")
+                    else:
+                        continue
+                k = m[0]
+                if k == "progress":
+                    self.q.put(("progress", f, m[1], m[2]))
+                elif k == "log":
+                    self.q.put(("log", m[1]))
+                else:
+                    result = m
+            proc.join(timeout=5)
+            k = result[0]
+            if k == "done":
+                self.q.put(("status", f, "Done: " + os.path.basename(result[1])))
+            elif k == "cancelled":
                 self.q.put(("status", f, "Cancelled"))
-            except C.NoText as e:
-                self.q.put(("log", "FAILED: %s" % e))
+            elif k == "notext":
+                self.q.put(("log", "FAILED: %s" % result[1]))
                 self.q.put(("status", f, "Failed"))
                 self.q.put(("notext", f))
-            except Exception as e:
-                self.q.put(("log", "FAILED: %s: %s" % (type(e).__name__, e)))
-                self.q.put(("log", traceback.format_exc()))
+            else:
+                self.q.put(("log", "FAILED: %s" % result[1]))
+                if result[2]:
+                    self.q.put(("log", result[2]))
                 self.q.put(("status", f, "Failed"))
         self.q.put(("end",))
 
@@ -361,6 +402,7 @@ def selftest(outdir):
 
 
 if __name__ == "__main__":
+    mp.freeze_support()
     if len(sys.argv) > 2 and sys.argv[1] == "--selftest":
         selftest(sys.argv[2])
     else:
