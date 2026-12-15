@@ -1,0 +1,47 @@
+name: Build Windows zip
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'windows/**'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install
+        run: pip install -r windows/requirements.txt
+      - name: Pack
+        working-directory: windows
+        run: pyinstaller --noconfirm --windowed --name PdfToEpub app.py
+      - name: Self test of the packed program
+        working-directory: windows
+        shell: pwsh
+        run: |
+          Start-Process -Wait -FilePath ".\dist\PdfToEpub\PdfToEpub.exe" -ArgumentList "--selftest","selftest-out"
+          if (Test-Path "selftest-out\selftest.fail") { Get-Content "selftest-out\selftest.fail"; exit 1 }
+          if (-not (Test-Path "selftest-out\selftest.ok")) { Write-Host "selftest did not finish"; exit 1 }
+          Write-Host "selftest ok"
+      - name: Zip
+        working-directory: windows
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "dist\PdfToEpub" -DestinationPath "PdfToEpub-Windows.zip"
+          (Get-Item PdfToEpub-Windows.zip).Length
+      - name: Publish zip to the windows-builds branch
+        working-directory: windows
+        shell: bash
+        run: |
+          mkdir ../out && cp PdfToEpub-Windows.zip ../out/
+          cd ../out
+          git init -q && git checkout -q -b windows-builds
+          git add PdfToEpub-Windows.zip
+          git -c user.name="Build Bot" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Windows zip from build ${{ github.run_number }}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" windows-builds

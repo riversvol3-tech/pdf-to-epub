@@ -22,6 +22,13 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -45,6 +52,19 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
+fun buildOpts(title: String, author: String, lang: String) = Opts(
+    mode = Prefs.str("mode", "text"),
+    width = Prefs.int("img_width", 1400),
+    quality = Prefs.int("img_quality", 80),
+    splitPages = Prefs.int("split_pages", 10),
+    useOutline = Prefs.bool("use_outline", true),
+    headings = Prefs.bool("headings", true),
+    dehyph = Prefs.bool("dehyph", true),
+    dropNumbers = Prefs.bool("drop_numbers", true),
+    cover = Prefs.bool("cover", true),
+    title = title, author = author, lang = lang,
+)
 
 @Composable
 fun MainScreen(onPick: () -> Unit, onSettings: () -> Unit) {
@@ -83,7 +103,9 @@ fun MainScreen(onPick: () -> Unit, onSettings: () -> Unit) {
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(Queue.jobs, key = { it.id }) { j -> JobCard(j) }
+                    items(Queue.jobs, key = { it.id }) { j ->
+                        JobCard(j) { Queue.retryAsImages(ctx.applicationContext, j, buildOpts(title, author, bookLang)) }
+                    }
                 }
             }
         }
@@ -154,19 +176,7 @@ fun MainScreen(onPick: () -> Unit, onSettings: () -> Unit) {
             OutlinedButton(onClick = onPick, modifier = Modifier.weight(1f)) { Text("Add PDFs") }
             Button(
                 onClick = {
-                    val o = Opts(
-                        mode = Prefs.str("mode", "text"),
-                        width = Prefs.int("img_width", 1400),
-                        quality = Prefs.int("img_quality", 80),
-                        splitPages = Prefs.int("split_pages", 10),
-                        useOutline = Prefs.bool("use_outline", true),
-                        headings = Prefs.bool("headings", true),
-                        dehyph = Prefs.bool("dehyph", true),
-                        dropNumbers = Prefs.bool("drop_numbers", true),
-                        cover = Prefs.bool("cover", true),
-                        title = title, author = author, lang = bookLang,
-                    )
-                    Queue.start(ctx.applicationContext, o)
+                    Queue.start(ctx.applicationContext, buildOpts(title, author, bookLang))
                 },
                 enabled = waiting > 0 && !Queue.running,
                 modifier = Modifier.weight(1f),
@@ -178,8 +188,9 @@ fun MainScreen(onPick: () -> Unit, onSettings: () -> Unit) {
 }
 
 @Composable
-fun JobCard(j: ConvJob) {
+fun JobCard(j: ConvJob, onRetryImages: () -> Unit) {
     val ctx = LocalContext.current
+    var showLog by remember { mutableStateOf(false) }
     val sub = MaterialTheme.colorScheme.onSurfaceVariant
     Column(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp)).padding(12.dp),
@@ -209,8 +220,47 @@ fun JobCard(j: ConvJob) {
                     }) { Text("Share") }
                 }
             }
-            JobState.Failed -> Text("Failed: ${j.message}", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+            JobState.Failed -> {
+                Text("Failed: ${j.message}", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                Row {
+                    TextButton(onClick = { showLog = true }) { Text("Show log") }
+                    if (j.noText) TextButton(onClick = onRetryImages) { Text("Retry as Page images") }
+                }
+                if (showLog) LogDialog(j.name, j.log) { showLog = false }
+            }
             JobState.Cancelled -> Text("Cancelled", fontSize = 12.sp, color = sub)
         }
     }
+}
+
+@Composable
+fun LogDialog(name: String, text: String, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val clip = LocalClipboardManager.current
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Log: $name", fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        text = {
+            SelectionContainer {
+                Text(
+                    text, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = {
+                    clip.setText(AnnotatedString(text))
+                    Toast.makeText(ctx, "Log copied", Toast.LENGTH_SHORT).show()
+                }) { Text("Copy") }
+                TextButton(onClick = {
+                    val i = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(android.content.Intent.EXTRA_TEXT, text)
+                    ctx.startActivity(android.content.Intent.createChooser(i, null))
+                }) { Text("Share") }
+            }
+        },
+    )
 }

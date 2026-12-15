@@ -26,6 +26,9 @@ class ConvJob(val uri: Uri, val name: String) {
     var message by mutableStateOf("")
     var outUri by mutableStateOf<Uri?>(null)
     var outName by mutableStateOf("")
+    var log by mutableStateOf("")
+    var noText by mutableStateOf(false)
+    var modeOverride: String? = null
 
     @Volatile
     var cancelled = false
@@ -77,6 +80,25 @@ object Queue {
         else -> "${e.javaClass.simpleName}: ${e.message ?: "no details"}"
     }
 
+    /** Full details of a failure, so it can be read, copied or sent. */
+    private fun buildLog(app: Context, j: ConvJob, o: Opts, e: Throwable): String {
+        val ver = try { app.packageManager.getPackageInfo(app.packageName, 0).versionName } catch (x: Exception) { "?" }
+        return "PDF to EPUB $ver\nAndroid ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}), ${android.os.Build.MODEL}\n" +
+            "File: ${j.name}\nMode: ${o.mode}\nStage: ${j.stage}\nPage: ${j.pageNow} / ${j.pageTotal}\n" +
+            "Error: ${friendly(e)}\n\n" + android.util.Log.getStackTraceString(e)
+    }
+
+    fun retryAsImages(app: Context, j: ConvJob, base: Opts) {
+        j.modeOverride = "images"
+        j.noText = false
+        j.cancelled = false
+        j.message = ""
+        j.log = ""
+        j.progress = 0f
+        j.state = JobState.Waiting
+        if (!running) start(app, base)
+    }
+
     fun start(app: Context, base: Opts) {
         if (running) return
         val todo = jobs.filter { it.state == JobState.Waiting }
@@ -92,8 +114,9 @@ object Queue {
                     }
                     j.state = JobState.Running
                     j.progress = 0f
+                    val jo = j.modeOverride?.let { opts.copy(mode = it) } ?: opts
                     try {
-                        val r = Converter.convert(app, j, opts)
+                        val r = Converter.convert(app, j, jo)
                         j.outUri = r.uri
                         j.outName = r.name
                         j.progress = 1f
@@ -105,6 +128,8 @@ object Queue {
                         j.state = JobState.Cancelled
                     } catch (e: Throwable) {
                         j.message = friendly(e)
+                        j.noText = e is NoText
+                        j.log = buildLog(app, j, jo, e)
                         j.state = JobState.Failed
                     }
                 }
