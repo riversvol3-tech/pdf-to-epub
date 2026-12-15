@@ -401,7 +401,8 @@ object Converter {
     private fun pageKind(r: PdfRenderer?, idx: Int, lines: List<Ln>): Int {
         val toks = lines.joinToString(" ") { it.text }.split(Regex("\\s+")).filter { it.isNotEmpty() }
         val ratio = if (toks.isEmpty()) 0.0 else toks.count { WORDLIKE.containsMatchIn(it) }.toDouble() / toks.size
-        if (toks.isNotEmpty() && ratio >= 0.5) return 0
+        val meanLen = if (lines.isEmpty()) 0.0 else lines.sumOf { it.text.length }.toDouble() / lines.size
+        if (toks.isNotEmpty() && ratio >= 0.5 && !(lines.size >= 10 && meanLen < 32)) return 0
         return if (hasInk(r, idx)) 1 else 2
     }
 
@@ -596,6 +597,7 @@ object Converter {
             }
             for (l in main) {
                 val txt = l.text
+                if (txt.length <= 25 && !WORDLIKE.containsMatchIn(txt)) continue // stray marks from the scan
                 var lvl = 0
                 if (o.headings && l.size >= body * 1.25f && txt.length <= 140) {
                     lvl = if (l.size >= body * 1.7f) 1 else if (l.size >= body * 1.4f) 2 else 3

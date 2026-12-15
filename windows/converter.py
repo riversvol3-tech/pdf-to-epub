@@ -188,7 +188,8 @@ Note = namedtuple("Note", "page num text matched")  # matched: whether a referen
 def page_kind(doc, idx, lines):
     toks = " ".join(l.text for l in lines).split()
     ratio = (sum(1 for t in toks if WORDLIKE.search(t)) / len(toks)) if toks else 0.0
-    if toks and ratio >= 0.5:
+    mean_len = (sum(len(l.text) for l in lines) / len(lines)) if lines else 0
+    if toks and ratio >= 0.5 and not (len(lines) >= 10 and mean_len < 32):
         return "text"
     return "plate" if has_ink(doc, idx) else "blank"
 
@@ -409,6 +410,8 @@ def build_chapter(pages, c, body, o, plate_href):
                 notes.append(Note(p, num, text, num in ids))
         for l in main:
             txt = l.text
+            if len(txt) <= 25 and not WORDLIKE.search(txt):
+                continue  # stray marks from the scan
             lvl = 0
             if o.headings and l.size >= body * 1.25 and len(txt) <= 140:
                 lvl = 1 if l.size >= body * 1.7 else (2 if l.size >= body * 1.4 else 3)

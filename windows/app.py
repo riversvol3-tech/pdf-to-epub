@@ -12,7 +12,7 @@ from tkinter import filedialog, messagebox, ttk
 
 import converter as C
 
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 SETTINGS = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "PdfToEpub", "settings.json")
 
 
