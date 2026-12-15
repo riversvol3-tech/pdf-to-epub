@@ -169,7 +169,7 @@ fun Pill(text: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-fun SwitchRow(title: String, desc: String?, checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+fun SwitchRow(title: String, desc: String?, checked: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
     Row(
         modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
