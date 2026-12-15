@@ -16,7 +16,10 @@ object EpubText {
         "p{margin:0 0 .8em 0}\n" +
         "h1,h2,h3{line-height:1.25;margin:1.4em 0 .6em 0;page-break-after:avoid}\n" +
         "h1{font-size:1.6em}h2{font-size:1.35em}h3{font-size:1.15em}\n" +
-        "img{max-width:100%}\n"
+        "img{max-width:100%}\n" +
+        ".plate{text-align:center;text-indent:0}\n.plate img{max-width:100%;height:auto}\n" +
+        "p.note{font-size:.85em;margin:.3em 0}\nh2.notes{font-size:1.1em}\n" +
+        "a.nr{font-size:.75em;vertical-align:super;text-decoration:none}\n"
 }
 
 /** Writes an EPUB zip. The first entry must be "mimetype", stored without compression. */
